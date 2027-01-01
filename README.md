@@ -12,7 +12,7 @@ Run npm ci and npm test for local SMTP sink and DNS refusal tests. No external r
 
 This optional systemd hook is scoped to one checkout, one upstream and one Compose service. The controller must sign a one-time update request. The exit accepts no user-supplied Git arguments. The host checks main, a clean tree and fast-forward ancestry, builds the exit and checks the local challenge. The container never sees the Docker socket. The hook does not touch Caddy, certificates or other stacks. Root must trust changes to this repository including its build and Compose files. Protect main, review changes before deploying and reserve UID 61372 for trusted users on this host. The Unix socket only accepts the fixed deployment operation.
 
-Pause the node, let all active attempts finish and confirm no other deployment is running. Run as root with a root-owned checkout, Docker Compose v2, systemd and no custom UPDATE_HOOK in .env.
+Pause the node, let all active attempts finish and confirm no other deployment is running. The installer creates a dedicated non-login mailtunnel-update account and group with UID and GID 61372. It accepts the matching existing account and rejects conflicting names, numeric IDs or interactive shells. Run as root with a root-owned checkout, Docker Compose v2, systemd and no custom UPDATE_HOOK in .env.
 
 ```sh
 cd /opt/mailtunnel-exit

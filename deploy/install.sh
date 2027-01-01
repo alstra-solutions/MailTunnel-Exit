@@ -6,6 +6,7 @@ set -euo pipefail
 test -f .env
 chmod 600 .env
 docker compose config -q
+bash deploy/account.sh
 install -D -m 0700 deploy/update.sh /usr/local/libexec/mailtunnel-update
 install -m 0644 deploy/mailtunnel-update.socket deploy/mailtunnel-update@.service /etc/systemd/system/
 systemctl daemon-reload
