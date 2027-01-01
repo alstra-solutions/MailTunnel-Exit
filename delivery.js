@@ -14,6 +14,8 @@ export async function deliver(
     return { state: "blocked" };
   }
 
+  // Tells the controller which mail server gave the reply.
+  const server = { host: route.host, address: route.address };
   const transport = nodemailer.createTransport({
     name,
     host: route.address,
@@ -44,6 +46,7 @@ export async function deliver(
       raw: data,
     });
     return {
+      ...server,
       state: "accepted",
       code: 250,
       response: receipt.response?.slice(0, 4096),
@@ -53,9 +56,10 @@ export async function deliver(
       code = e.responseCode,
       status = e.response?.match(/^\d{3}[ -]([45]\.\d+\.\d+)/)?.[1];
     if (code >= 500 && code < 600)
-      return { state: "failed", code, status, stage: e.command, response };
+      return { ...server, state: "failed", code, status, stage: e.command, response };
     if (code >= 400 && code < 500)
       return {
+        ...server,
         state: status?.startsWith("4.7.") ? "blocked" : "deferred",
         code,
         status,
@@ -68,12 +72,13 @@ export async function deliver(
       e.syscall === "connect"
     )
       return {
+        ...server,
         state: "deferred",
         network: ["ECONNREFUSED", "ETIMEDOUT"].find(
           (code) => code === (e.originalCode || e.code),
         ),
       };
-    return { state: "unknown", lostAfterData: dataStarted, stage: e.command };
+    return { ...server, state: "unknown", lostAfterData: dataStarted, stage: e.command };
   } finally {
     transport.close();
   }

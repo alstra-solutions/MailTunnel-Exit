@@ -64,6 +64,8 @@ for (let [response, state] of [
         { port: server.address().port, ignoreTLS: true, requireTLS: false },
       );
       assert.equal(result.state, state);
+      assert.equal(result.host, "localhost");
+      assert.equal(result.address, "127.0.0.1");
       assert.equal(result.response, response === "drop" ? undefined : response);
       if (response === "drop") assert.equal(result.lostAfterData, true);
       assert.equal(count, 1);
