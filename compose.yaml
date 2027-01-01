@@ -1,0 +1,17 @@
+services:
+  gateway:
+    image: caddy:2-alpine
+    command: ["caddy","reverse-proxy","--from","${EXIT_HOST:?}","--to","exit:8080"]
+    ports: ["80:80","443:443"]
+    volumes: ["certs:/data"]
+    restart: unless-stopped
+  exit:
+    build: .
+    environment: [EXIT_HOST, CONTROLLER_KEY, UPDATE_HOOK]
+    read_only: true
+    cap_drop: [ALL]
+    logging:
+      driver: none
+    restart: unless-stopped
+volumes:
+  certs:
