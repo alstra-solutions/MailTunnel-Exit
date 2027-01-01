@@ -1,6 +1,8 @@
 services:
   gateway:
     image: caddy:2-alpine
+    logging:
+      driver: none
     command: ["caddy","reverse-proxy","--from","${EXIT_HOST:?}","--to","exit:8080"]
     ports: ["80:80","443:443"]
     volumes: ["certs:/data"]

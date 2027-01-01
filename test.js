@@ -68,3 +68,45 @@ for (let [response, state] of [
       server.close();
     }
   });
+import { gateway } from "./server.js";
+import { generateKeyPairSync, sign } from "node:crypto";
+test("exit challenge accepts signed message exactly once and rejects tampering", async () => {
+  let calls = 0;
+  let { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  let host = "mx.example.org";
+  let server = gateway(
+    host,
+    publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    async () => {
+      calls++;
+      return { state: "accepted" };
+    },
+  );
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    let base = "http://127.0.0.1:" + server.address().port;
+    async function challenge() {
+      let nonce = await (await fetch(base + "/challenge")).text();
+      return {
+        "x-nonce": nonce,
+        "x-signature": sign(
+          null,
+          Buffer.from(host + nonce + "{}"),
+          privateKey,
+        ).toString("base64"),
+      };
+    }
+    async function send(headers, body = "{}") {
+      return (
+        await fetch(base + "/dispatch", { method: "POST", headers, body })
+      ).status;
+    }
+    let headers = await challenge();
+    assert.equal(await send(headers), 200);
+    assert.equal(await send(headers), 400);
+    assert.equal(await send(await challenge(), '{"update":true}'), 400);
+    assert.equal(calls, 1);
+  } finally {
+    server.close();
+  }
+});
