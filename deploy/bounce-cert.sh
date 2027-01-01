@@ -9,7 +9,10 @@ host=$(sed -n 's/^EXIT_HOST=//p' .env)
 gateway=$(docker compose ps -q gateway)
 root=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$gateway")
 [[ -n $root && -d $root/caddy/certificates ]]
-dir=/run/mailtunnel-bounce
+case "${1:-bounce}" in
+  bounce|submission) dir="/run/mailtunnel-${1:-bounce}" ;;
+  *) exit 1 ;;
+esac
 install -d -m 0750 -o root -g 61372 "$dir"
 tmp=$(mktemp "$dir/.new.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT

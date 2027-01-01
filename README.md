@@ -46,3 +46,34 @@ To disable while paused, remove only the installer-created compose.override.yaml
 ### Abuse reports
 
 Upgrade the controller first. The native receiver also accepts one abuse recipient at a configured bounce domain over STARTTLS, including ordinary non-null senders. DSNs still require a null envelope sender. The controller checks the domain and the signed callback for both RCPT and DATA. Keep inbound TCP 25 and the existing 512 KiB, memory-only and no-swap controls. No local inbox, relay or automatic reply is created. Monitor Complaints on the controller and keep ISP reporting channels open.
+## SMTP submission
+
+Each paired exit can accept SMTP from clients and forward it to the controller
+over HTTPS. Use the DNS-only service hostname configured as `EXIT_HOST`, for
+example `exit1.example.net`. Keep its A record and matching provider PTR.
+Caddy obtains the certificate for
+that hostname over ACME. Open TCP 80 and 443 for the existing service.
+
+After pairing and verifying the exit, run
+`sudo bash deploy/submission-install.sh controller.example.net` from
+`/opt/mailtunnel-exit`, replacing the example with the controller's HTTPS
+hostname. The installer copies the current Caddy certificate and key into
+`/run` tmpfs and installs a renewal timer. If Caddy is still obtaining the
+certificate, rerun the installer once HTTPS works. Allow inbound TCP 465, 587
+and 2525 on the VPS and provider firewall. Use the source restrictions
+appropriate for your SMTP clients. Publish the A record with proxying disabled
+so SMTP connects directly to the exit.
+
+In the controller, use **Enable submission** on the verified Exit Nodes row.
+DNS Health verifies the listening ports and certificate. In Listmonk and other
+clients use the exit hostname, implicit TLS on 465 or STARTTLS on 587 or 2525,
+certificate verification, and a controller-created SMTP credential. Disabling
+submission in the controller immediately stops new intake through that exit.
+Its delivery setting is independent.
+
+The exit holds mail and auth state in bounded memory and sends a DATA success
+reply only after the controller queues the message. The exit does not spool or
+log messages, or retain SMTP passwords between requests. Keep the stock
+read-only container, zero container swap and disabled core dumps. The
+controller handles authentication, lockouts, rate limits and delivery routing.
+If forwarding fails, the client receives a temporary SMTP error and can retry.

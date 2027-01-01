@@ -22,8 +22,11 @@ services:
     tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
     security_opt: ["no-new-privileges:true"]
     build: .
-    environment: [EXIT_HOST, CONTROLLER_KEY, UPDATE_HOOK]
-    volumes: ["/run/mailtunnel-update:/run/mailtunnel-update:ro"]
+    environment: [EXIT_HOST, CONTROLLER_KEY, UPDATE_HOOK, SUBMISSION_CONTROLLER]
+    ports: ["465:2465","587:2587","2525:2587"]
+    volumes:
+      - "/run/mailtunnel-update:/run/mailtunnel-update:ro"
+      - "/run/mailtunnel-submission:/run/submission:ro"
     read_only: true
     cap_drop: [ALL]
     logging:

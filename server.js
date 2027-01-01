@@ -2,7 +2,9 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { createServer as httpsServer } from "node:https";
 import { confirmBounce, startBounce } from "./bounce.js";
+import { confirmSubmission, startSubmission } from "./submission.js";
 let receiver;
+let submission;
 import { available, requestUpdate } from "./updates.js";
 import { createServer } from "node:http";
 import { randomBytes, verify } from "node:crypto";
@@ -56,6 +58,16 @@ export function gateway(host, publicKey, send = deliver) {
         )
           throw Error();
         let job = JSON.parse(payload);
+        if (job.confirmSubmission !== undefined)
+          return res.end(JSON.stringify({
+            confirmed: confirmSubmission(job.confirmSubmission),
+          }));
+        if (job.submissionReady === true)
+          return res.end(JSON.stringify({
+            controller: submission && process.env.SUBMISSION_CONTROLLER,
+            implicit: submission?.[0].server.listening === true,
+            starttls: submission?.[1].server.listening === true,
+          }));
         if (job.confirmBounce !== undefined)
           return res.end(
             JSON.stringify({ confirmed: confirmBounce(job.confirmBounce) }),
@@ -94,6 +106,21 @@ if (import.meta.main) {
   // The final, unprivileged process must establish protection itself after exec.
   createRequire(import.meta.url)("./guard.node");
   const app = gateway(process.env.EXIT_HOST, process.env.CONTROLLER_KEY);
+  function loadSubmission() {
+    try {
+      if (readFileSync("/sys/fs/cgroup/memory.swap.max", "utf8").trim() !== "0")
+        throw Error("Swap must be disabled");
+      submission = startSubmission(
+        process.env.EXIT_HOST,
+        process.env.SUBMISSION_CONTROLLER,
+        "/run/submission/tls.pem",
+      );
+    } catch {
+      // The certificate timer can finish after Docker starts at boot.
+      setTimeout(loadSubmission, 10000).unref();
+    }
+  }
+  if (process.env.SUBMISSION_CONTROLLER) loadSubmission();
   if (process.env.BOUNCE_RECEIVER === "true") {
     if (readFileSync("/sys/fs/cgroup/memory.swap.max", "utf8").trim() !== "0")
       throw Error("Swap must be disabled");

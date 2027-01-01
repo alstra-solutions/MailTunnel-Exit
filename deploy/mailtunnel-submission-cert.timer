@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh MailTunnel submission certificate
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target
