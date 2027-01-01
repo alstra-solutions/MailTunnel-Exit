@@ -1,0 +1,8 @@
+services:
+  exit:
+    environment:
+      BOUNCE_RECEIVER: "true"
+      BOUNCE_CONTROLLER: ${BOUNCE_CONTROLLER:?}
+    ports: ["25:2525"]
+    volumes:
+      - "/run/mailtunnel-bounce:/run/bounce:ro"

@@ -1,3 +1,5 @@
+import { confirmBounce, startBounce } from "./bounce.js";
+let receiver;
 import { available, requestUpdate } from "./updates.js";
 import { createServer } from "node:http";
 import { randomBytes, verify } from "node:crypto";
@@ -10,6 +12,7 @@ export function gateway(host, publicKey, send = deliver) {
     type: "spki",
     format: "der",
   };
+  let active = 0;
   let pending = new Map();
   let cleanup = setInterval(() => {
     for (let [id, t] of pending) if (t < Date.now()) pending.delete(id);
@@ -30,39 +33,59 @@ export function gateway(host, publicKey, send = deliver) {
       )
         throw Error();
       pending.delete(nonce);
-      let chunks = [],
-        n = 0;
-      for await (let chunk of req) {
-        if ((n += chunk.length) > 40e6) throw Error();
-        chunks.push(chunk);
-      }
-      let payload = Buffer.concat(chunks).toString();
-      if (
-        !verify(
-          null,
-          Buffer.from(name + nonce + payload),
-          key,
-          Buffer.from(req.headers["x-signature"], "base64"),
+      if (active >= 3) return res.writeHead(503).end();
+      active++;
+      try {
+        let chunks = [],
+          n = 0;
+        for await (let chunk of req) {
+          if ((n += chunk.length) > 40e6) throw Error();
+          chunks.push(chunk);
+        }
+        let payload = Buffer.concat(chunks).toString();
+        if (
+          !verify(
+            null,
+            Buffer.from(name + nonce + payload),
+            key,
+            Buffer.from(req.headers["x-signature"], "base64"),
+          )
         )
-      )
-        throw Error();
-      let job = JSON.parse(payload);
-      if (job.probe === true)
-        return res.end(JSON.stringify({ verified: true, host: name }));
-      if (job.checkUpdate === true)
-        return res.end(JSON.stringify({ configured: await available() }));
-      if (job.update === true) {
-        if (Object.keys(job).length !== 1) throw Error();
-        await requestUpdate();
-        return res.end(JSON.stringify({ accepted: true }));
+          throw Error();
+        let job = JSON.parse(payload);
+        if (job.confirmBounce !== undefined)
+          return res.end(
+            JSON.stringify({ confirmed: confirmBounce(job.confirmBounce) }),
+          );
+        if (job.bounceReady === true)
+          return res.end(
+            JSON.stringify({ ready: !!receiver?.server.listening }),
+          );
+        if (job.probe === true)
+          return res.end(JSON.stringify({ verified: true, host: name }));
+        if (job.checkUpdate === true)
+          return res.end(JSON.stringify({ configured: await available() }));
+        if (job.update === true) {
+          if (Object.keys(job).length !== 1) throw Error();
+          await requestUpdate();
+          return res.end(JSON.stringify({ accepted: true }));
+        }
+        res.end(JSON.stringify(await send(job, name)));
+      } finally {
+        active--;
       }
-      res.end(JSON.stringify(await send(job, name)));
     } catch {
       res.writeHead(400).end();
     }
   });
+  server.requestTimeout = 60000;
+  server.headersTimeout = 10000;
+  server.maxConnections = 32;
   server.on("close", () => clearInterval(cleanup));
   return server;
 }
 if (import.meta.main)
   gateway(process.env.EXIT_HOST, process.env.CONTROLLER_KEY).listen(8080);
+
+if (import.meta.main && process.env.BOUNCE_RECEIVER === "true")
+  receiver = startBounce(process.env);

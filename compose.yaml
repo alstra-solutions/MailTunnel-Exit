@@ -1,6 +1,13 @@
 services:
   gateway:
+    mem_limit: 256m
+    memswap_limit: 256m
+    ulimits:
+      core: 0
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev","/config:size=4m,noexec,nosuid,nodev"]
+    security_opt: ["no-new-privileges:true"]
     image: caddy:2-alpine
+    read_only: true
     logging:
       driver: none
     command: ["caddy","reverse-proxy","--from","${EXIT_HOST:?}","--to","exit:8080"]
@@ -8,6 +15,12 @@ services:
     volumes: ["certs:/data"]
     restart: unless-stopped
   exit:
+    mem_limit: 768m
+    memswap_limit: 768m
+    ulimits:
+      core: 0
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    security_opt: ["no-new-privileges:true"]
     build: .
     environment: [EXIT_HOST, CONTROLLER_KEY, UPDATE_HOOK]
     volumes: ["/run/mailtunnel-update:/run/mailtunnel-update:ro"]

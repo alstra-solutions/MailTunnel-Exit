@@ -23,3 +23,22 @@ docker compose exec -T exit node -e 'import("./updates.js").then(async m=>consol
 ```
 
 In the admin console use Verify and then Check updater. Trigger Update while the node is paused. Accepted means the host accepted the fast-forward check. Check the host journal for mailtunnel-update@* and compare git rev-parse HEAD with the remote main commit before enabling. A failed build leaves the old container in place. To disable socket activation run systemctl disable --now mailtunnel-update.socket. An explicitly configured HTTPS UPDATE_HOOK takes precedence over the socket. Do not expose it in logs.
+
+## Native bounce receiver
+
+The base stack has no SMTP listener. Use a dedicated host where port 25 is available and permitted by the provider. Set up the normal HTTPS exit and controller pairing first. Pause sending. Require cgroup v2 memory and swap controls, no host swap or hibernation, no host crash collection, no disk-backed request buffering, no packet recording, no payload logging and no core dump collector. On hosts with a piped core_pattern, configure the host administrator's crash policy before launch. Docker core limits alone cannot block all host collectors. Do not place a buffering proxy in front of the SMTP listener. Caddy streams the controller's HTTPS requests by default. The read-only containers disable logging, cap memory and set equal memory and swap limits to prohibit container swap. Only Caddy certificate state persists on the host. The exit uses memory for MIME in both directions and has no mail spool. Restrict access to the dedicated socket UID.
+
+With the root-owned checkout in /opt/mailtunnel-exit and an unquoted EXIT_HOST in .env, run these commands as root. Replace controller.example.org with the public controller hostname. Inspect any existing Compose override first.
+
+```sh
+cd /opt/mailtunnel-exit
+git pull --ff-only origin main
+bash deploy/bounce-install.sh controller.example.org
+docker compose ps
+systemctl is-active mailtunnel-bounce-cert.timer
+docker compose exec -T exit cat /sys/fs/cgroup/memory.swap.max
+```
+
+The installer adds the controller hostname, installs an override for TCP 25 to container 2525 and refreshes only the exit's Caddy certificate and key in /run tmpfs every six hours. The listener reloads every five minutes. Verify STARTTLS externally with openssl s_client -starttls smtp using the exit hostname and port 25. The certificate must cover the MX hostname. Check the timer and verify readiness after host restarts. Allow encrypted DNS and HTTPS egress to the controller. Its HTTPS callback to the exit must be reachable. The receiver requires STARTTLS, a null MAIL FROM, one issued return address and a matching multipart delivery status report of at most 512 KiB. Limits are eight connections, 30 seconds idle and 90 seconds total. No AUTH, relay, generated bounce or disk queue. A temporary failure instructs the sending MTA to retry. No remote persistence is promised by a temporary response.
+
+To disable while paused, remove only the installer-created compose.override.yaml symlink, disable mailtunnel-bounce-cert.timer and recreate the exit with the base Compose file. Keep receiving old reports until outstanding messages have drained.
