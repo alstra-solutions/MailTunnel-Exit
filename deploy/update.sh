@@ -18,7 +18,7 @@ docker compose config -q
 docker compose build exit
 docker compose up -d --no-deps --no-build exit
 for attempt in {1..20}; do
-  if docker compose exec -T exit node -e 'fetch("http://127.0.0.1:8080/challenge").then(async r=>{if(!r.ok||!/^[a-f0-9]{64}$/.test(await r.text()))process.exit(1)}).catch(()=>process.exit(1))'; then exit 0; fi
+  if docker compose exec -T exit node -e 'const tls=process.env.BOUNCE_RECEIVER==="true";require(tls?"https":"http").get({host:"127.0.0.1",port:tls?8443:8080,servername:process.env.EXIT_HOST,path:"/challenge"},r=>{let s="";r.on("data",c=>s+=c);r.on("end",()=>process.exit(r.statusCode===200&&/^[a-f0-9]{64}$/.test(s)?0:1))}).on("error",()=>process.exit(1))'; then exit 0; fi
   sleep 1
 done
 exit 1

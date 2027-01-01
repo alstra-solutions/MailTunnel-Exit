@@ -32,4 +32,6 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now mailtunnel-bounce-cert.timer
-docker compose up -d --build gateway exit
+docker compose build exit
+docker compose up -d --no-deps gateway
+docker compose up -d --no-deps --no-build exit

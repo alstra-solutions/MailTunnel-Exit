@@ -1,0 +1,8 @@
+{$EXIT_HOST} {
+    tls {
+        issuer acme {
+            disable_tlsalpn_challenge
+        }
+    }
+    respond 404
+}

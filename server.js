@@ -1,3 +1,6 @@
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { createServer as httpsServer } from "node:https";
 import { confirmBounce, startBounce } from "./bounce.js";
 let receiver;
 import { available, requestUpdate } from "./updates.js";
@@ -84,8 +87,29 @@ export function gateway(host, publicKey, send = deliver) {
   server.on("close", () => clearInterval(cleanup));
   return server;
 }
-if (import.meta.main)
-  gateway(process.env.EXIT_HOST, process.env.CONTROLLER_KEY).listen(8080);
-
-if (import.meta.main && process.env.BOUNCE_RECEIVER === "true")
-  receiver = startBounce(process.env);
+if (import.meta.main) {
+  // The final, unprivileged process must establish protection itself after exec.
+  createRequire(import.meta.url)("./guard.node");
+  const app = gateway(process.env.EXIT_HOST, process.env.CONTROLLER_KEY);
+  if (process.env.BOUNCE_RECEIVER === "true") {
+    if (readFileSync("/sys/fs/cgroup/memory.swap.max", "utf8").trim() !== "0")
+      throw Error("Swap must be disabled");
+    const credentials = () => {
+      const pem = readFileSync("/run/bounce/tls.pem");
+      return { cert: pem, key: pem, minVersion: "TLSv1.2" };
+    };
+    const server = httpsServer(credentials(), (req, res) =>
+      app.emit("request", req, res),
+    );
+    server.requestTimeout = 60000;
+    server.headersTimeout = 10000;
+    server.maxConnections = 32;
+    server.listen(8443, "0.0.0.0");
+    setInterval(() => {
+      try {
+        server.setSecureContext(credentials());
+      } catch {}
+    }, 300000).unref();
+    receiver = startBounce(process.env);
+  } else app.listen(8080);
+}
