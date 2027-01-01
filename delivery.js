@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import nodemailer from "nodemailer";
 import { policyRoutes, verifyPins } from "./policy.js";
 export async function deliver(
@@ -32,10 +33,15 @@ export async function deliver(
     debug: false,
     ...options,
   });
+  let dataStarted = false;
+  const data = Readable.from((function* () {
+    dataStarted = true;
+    yield Buffer.from(raw, "base64");
+  })());
   try {
     const receipt = await transport.sendMail({
       envelope: { to: [to], from },
-      raw: Buffer.from(raw, "base64"),
+      raw: data,
     });
     return {
       state: "accepted",
@@ -67,7 +73,7 @@ export async function deliver(
           (code) => code === (e.originalCode || e.code),
         ),
       };
-    return { state: "unknown" };
+    return { state: "unknown", lostAfterData: dataStarted, stage: e.command };
   } finally {
     transport.close();
   }

@@ -65,6 +65,7 @@ for (let [response, state] of [
       );
       assert.equal(result.state, state);
       assert.equal(result.response, response === "drop" ? undefined : response);
+      if (response === "drop") assert.equal(result.lostAfterData, true);
       assert.equal(count, 1);
     } finally {
       server.close();
