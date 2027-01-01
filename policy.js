@@ -124,15 +124,33 @@ export function verifyPins(host, peer, pins) {
   }
   return Error("No matching authenticated leaf association");
 }
-export async function policyRoutes(name) {
+// Only the authenticated controller schedules a second attempt. Never retry
+// inside a transaction, including after a lost final acknowledgement.
+export function selectRoute(routes, policy, attempt = 1) {
+  if (!Number.isSafeInteger(attempt) || attempt < 1)
+    throw Error("Invalid attempt");
+  const allowed =
+    policy?.mode === "enforce"
+      ? routes.filter((r) =>
+          policy.mx.some((pattern) => matches(r.host, pattern)),
+        )
+      : routes;
+  if (!allowed.length) throw Error("STS policy excludes MX");
+  // Visit one address per MX before additional addresses of the same host.
+  const byHost = new Map();
+  for (const route of allowed) {
+    if (!byHost.has(route.host)) byHost.set(route.host, []);
+    byHost.get(route.host).push(route);
+  }
+  const ordered = [];
+  for (let i = 0; ordered.length < allowed.length; i++)
+    for (const group of byHost.values()) if (group[i]) ordered.push(group[i]);
+  return ordered[(attempt - 1) % ordered.length];
+}
+export async function policyRoutes(name, attempt = 1) {
   let routes = await mx(name);
   let policy = await sts(name);
-  if (policy?.mode === "enforce")
-    routes = routes.filter((r) =>
-      policy.mx.some((pattern) => matches(r.host, pattern)),
-    );
-  if (!routes.length) throw Error("STS policy excludes MX");
-  let route = routes[0];
+  let route = selectRoute(routes, policy, attempt);
   let pins = await optional("_25._tcp." + route.host, "TLSA");
   return [{ ...route, pins }];
 }

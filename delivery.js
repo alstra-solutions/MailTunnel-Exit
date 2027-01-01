@@ -1,14 +1,14 @@
 import nodemailer from "nodemailer";
 import { policyRoutes, verifyPins } from "./policy.js";
 export async function deliver(
-  { to, from, raw },
+  { to, from, raw, attempt = 1 },
   name,
   resolve = policyRoutes,
   options = {},
 ) {
   let route;
   try {
-    [route] = await resolve(to.split("@")[1]);
+    [route] = await resolve(to.split("@")[1], attempt);
   } catch {
     return { state: "blocked" };
   }
@@ -26,8 +26,8 @@ export async function deliver(
         verifyPins(host, peer, route.pins || []),
     },
     connectionTimeout: 15000,
-    greetingTimeout: 20000,
-    socketTimeout: 180000,
+    greetingTimeout: 300000,
+    socketTimeout: 600000,
     logger: false,
     debug: false,
     ...options,

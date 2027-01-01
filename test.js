@@ -253,3 +253,21 @@ esac
     }
   },
 );
+import { selectRoute } from "./policy.js";
+test("only scheduled retries use fallback MX addresses, filtered by enforce policy", () => {
+  const routes = ["a", "a", "b", "c"].map((name, i) => ({
+    host: name + ".example.org",
+    address: String(i),
+  }));
+  const policy = { mode: "enforce", mx: ["a.example.org", "c.example.org"] };
+  assert.deepEqual(
+    [1, 2, 3, 4].map((n) => selectRoute(routes, policy, n).address),
+    ["0", "3", "1", "0"],
+  );
+  assert.equal(selectRoute(routes, null, 2).host, "b.example.org");
+  assert.throws(() =>
+    selectRoute(routes, { mode: "enforce", mx: ["d.example.org"] }, 2),
+  );
+  for (const value of [0, -1, 1.5, "2"])
+    assert.throws(() => selectRoute(routes, null, value));
+});
