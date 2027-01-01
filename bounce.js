@@ -82,13 +82,20 @@ export function receiver(host, pem, submit) {
     size: limit,
     onMailFrom(sender, session, cb) {
       if (!session.secure) return cb(fail(530, "STARTTLS required"));
-      if (sender.address) return cb(fail(550, "Null return path required"));
+
       cb();
     },
     onRcptTo(recipient, session, cb) {
+      if (/^abuse@/i.test(recipient.address))
+        recipient.address = recipient.address.toLowerCase();
+      if (
+        !recipient.address.startsWith("abuse@") &&
+        session.envelope.mailFrom?.address
+      )
+        return cb(fail(550, "Null return path required"));
       if (
         session.envelope.rcptTo.length ||
-        !/^b-[0-9a-f]{48}@[a-z0-9.-]{1,190}$/.test(recipient.address)
+        !/^(?:abuse|b-[0-9a-f]{48})@[a-z0-9.-]{1,190}$/.test(recipient.address)
       )
         return cb(fail(550, "Unknown recipient"));
       submit(recipient.address).then(

@@ -62,7 +62,10 @@ export function gateway(host, publicKey, send = deliver) {
           );
         if (job.bounceReady === true)
           return res.end(
-            JSON.stringify({ ready: !!receiver?.server.listening }),
+            JSON.stringify({
+              ready: !!receiver?.server.listening,
+              abuse: !!receiver?.server.listening,
+            }),
           );
         if (job.probe === true)
           return res.end(JSON.stringify({ verified: true, host: name }));
