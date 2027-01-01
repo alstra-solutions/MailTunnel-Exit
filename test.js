@@ -64,6 +64,7 @@ for (let [response, state] of [
         { port: server.address().port, ignoreTLS: true, requireTLS: false },
       );
       assert.equal(result.state, state);
+      assert.equal(result.response, response === "drop" ? undefined : response);
       assert.equal(count, 1);
     } finally {
       server.close();

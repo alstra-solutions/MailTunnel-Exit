@@ -33,28 +33,40 @@ export async function deliver(
     ...options,
   });
   try {
-    await transport.sendMail({
+    const receipt = await transport.sendMail({
       envelope: { to: [to], from },
       raw: Buffer.from(raw, "base64"),
     });
-    return { state: "accepted", code: 250 };
+    return {
+      state: "accepted",
+      code: 250,
+      response: receipt.response?.slice(0, 4096),
+    };
   } catch (e) {
-    const code = e.responseCode,
+    const response = e.response?.slice(0, 4096),
+      code = e.responseCode,
       status = e.response?.match(/^\d{3}[ -]([45]\.\d+\.\d+)/)?.[1];
     if (code >= 500 && code < 600)
-      return { state: "failed", code, status, stage: e.command };
+      return { state: "failed", code, status, stage: e.command, response };
     if (code >= 400 && code < 500)
       return {
         state: status?.startsWith("4.7.") ? "blocked" : "deferred",
         code,
         status,
+        stage: e.command,
+        response,
       };
     if (
       e.command === "CONN" &&
       ["ECONNECTION", "ETIMEDOUT"].includes(e.code) &&
       e.syscall === "connect"
     )
-      return { state: "deferred" };
+      return {
+        state: "deferred",
+        network: ["ECONNREFUSED", "ETIMEDOUT"].find(
+          (code) => code === (e.originalCode || e.code),
+        ),
+      };
     return { state: "unknown" };
   } finally {
     transport.close();
