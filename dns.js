@@ -23,7 +23,7 @@ function dot(name, type, host, servername) {
       query = dns.encode({
         type: "query",
         id: 42,
-        flags: dns.RECURSION_DESIRED,
+        flags: dns.RECURSION_DESIRED | 0x20,
         questions: [{ name, type }],
       });
     const socket = tls.connect({ host, port: 853, servername }, () => {
@@ -51,6 +51,7 @@ function dot(name, type, host, servername) {
             r.questions[0]?.type !== type
           )
             throw Error(r.rcode);
+          if (type === "TLSA" && !r.flag_ad) return resolve([]);
           resolve(
             r.answers.filter(
               (a) => a.name.toLowerCase() === name && a.type === type,

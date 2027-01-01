@@ -110,3 +110,71 @@ test("exit challenge accepts signed message exactly once and rejects tampering",
     server.close();
   }
 });
+import { parsePolicy, matches } from "./policy.js";
+test("STS policy syntax and single-label wildcard enforcement", () => {
+  let policy = parsePolicy(
+    "version: STSv1\r\nmode: enforce\r\nmx: *.example.org\r\nmax_age: 7200",
+  );
+  assert.equal(matches("mx.example.org", policy.mx[0]), true);
+  for (let host of ["example.org", "x.y.example.org", "attackerexample.org"])
+    assert.equal(matches(host, policy.mx[0]), false);
+  assert.throws(() => parsePolicy("version: STSv1\nmode: enforce\nmax_age: 1"));
+  assert.throws(() =>
+    parsePolicy("version: STSv1\nmode: enforce\nmode: none\nmax_age: 1"),
+  );
+});
+import { verifyPins } from "./policy.js";
+import { rootCertificates } from "node:tls";
+import { createHash, X509Certificate } from "node:crypto";
+test("verified TLSA leaf associations require a matching pin and hostname", () => {
+  let cert = new X509Certificate(rootCertificates[0]);
+  let peer = { subject: { CN: "mx.example.org" }, raw: cert.raw };
+  let pins = [
+    {
+      usage: 3,
+      selector: 1,
+      matchingType: 1,
+      certificate: createHash("sha256")
+        .update(cert.publicKey.export({ type: "spki", format: "der" }))
+        .digest(),
+    },
+  ];
+  assert.equal(verifyPins("mx.example.org", peer, pins), undefined);
+  assert.ok(verifyPins("other.example.org", peer, pins));
+  pins[0].certificate = Buffer.alloc(32);
+  assert.ok(verifyPins("mx.example.org", peer, pins));
+});
+test("signed pairing probe cannot dispatch email", async () => {
+  let { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  let host = "mx.example.org",
+    calls = 0;
+  let server = gateway(
+    host,
+    publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    async () => {
+      calls++;
+    },
+  );
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    let base = "http://127.0.0.1:" + server.address().port;
+    let nonce = await (await fetch(base + "/challenge")).text(),
+      body = JSON.stringify({ probe: true });
+    let result = await fetch(base + "/dispatch", {
+      method: "POST",
+      body,
+      headers: {
+        "x-nonce": nonce,
+        "x-signature": sign(
+          null,
+          Buffer.from(host + nonce + body),
+          privateKey,
+        ).toString("base64"),
+      },
+    });
+    assert.deepEqual(await result.json(), { verified: true, host });
+    assert.equal(calls, 0);
+  } finally {
+    server.close();
+  }
+});

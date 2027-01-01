@@ -32,7 +32,7 @@ export function gateway(host, publicKey, send = deliver) {
       let chunks = [],
         n = 0;
       for await (let chunk of req) {
-        if ((n += chunk.length) > 32e6) throw Error();
+        if ((n += chunk.length) > 40e6) throw Error();
         chunks.push(chunk);
       }
       let payload = Buffer.concat(chunks).toString();
@@ -46,11 +46,21 @@ export function gateway(host, publicKey, send = deliver) {
       )
         throw Error();
       let job = JSON.parse(payload);
+      if (job.probe === true)
+        return res.end(JSON.stringify({ verified: true, host: name }));
       if (job.update) {
         let url = new URL(process.env.UPDATE_HOOK);
         if (
           url.protocol !== "https:" ||
-          !(await fetch(url, { method: "POST", redirect: "error" })).ok
+          url.username ||
+          url.password ||
+          !(
+            await fetch(url, {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(15000),
+            })
+          ).ok
         )
           throw Error();
         return res.end("{}");

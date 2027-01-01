@@ -1,18 +1,30 @@
 import nodemailer from "nodemailer";
-import { mx } from "./dns.js";
+import { policyRoutes, verifyPins } from "./policy.js";
 export async function deliver(
   { to, from, raw },
   name,
-  resolve = mx,
+  resolve = policyRoutes,
   options = {},
 ) {
-  const [route] = await resolve(to.split("@")[1]);
+  let route;
+  try {
+    [route] = await resolve(to.split("@")[1]);
+  } catch {
+    return { state: "blocked" };
+  }
+
   const transport = nodemailer.createTransport({
     name,
     host: route.address,
     port: 25,
     requireTLS: true,
-    tls: { servername: route.host, rejectUnauthorized: true },
+    tls: {
+      servername: route.host,
+      rejectUnauthorized: true,
+      minVersion: "TLSv1.2",
+      checkServerIdentity: (host, peer) =>
+        verifyPins(host, peer, route.pins || []),
+    },
     connectionTimeout: 15000,
     greetingTimeout: 20000,
     socketTimeout: 180000,
@@ -29,7 +41,8 @@ export async function deliver(
   } catch (e) {
     const code = e.responseCode,
       status = e.response?.match(/^\d{3}[ -]([45]\.\d+\.\d+)/)?.[1];
-    if (code >= 500 && code < 600) return { state: "failed", code, status };
+    if (code >= 500 && code < 600)
+      return { state: "failed", code, status, stage: e.command };
     if (code >= 400 && code < 500)
       return {
         state: status?.startsWith("4.7.") ? "blocked" : "deferred",
