@@ -1,3 +1,4 @@
+import { available, requestUpdate } from "./updates.js";
 import { createServer } from "node:http";
 import { randomBytes, verify } from "node:crypto";
 import { domain } from "./dns.js";
@@ -48,22 +49,12 @@ export function gateway(host, publicKey, send = deliver) {
       let job = JSON.parse(payload);
       if (job.probe === true)
         return res.end(JSON.stringify({ verified: true, host: name }));
-      if (job.update) {
-        let url = new URL(process.env.UPDATE_HOOK);
-        if (
-          url.protocol !== "https:" ||
-          url.username ||
-          url.password ||
-          !(
-            await fetch(url, {
-              method: "POST",
-              redirect: "error",
-              signal: AbortSignal.timeout(15000),
-            })
-          ).ok
-        )
-          throw Error();
-        return res.end("{}");
+      if (job.checkUpdate === true)
+        return res.end(JSON.stringify({ configured: await available() }));
+      if (job.update === true) {
+        if (Object.keys(job).length !== 1) throw Error();
+        await requestUpdate();
+        return res.end(JSON.stringify({ accepted: true }));
       }
       res.end(JSON.stringify(await send(job, name)));
     } catch {

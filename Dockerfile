@@ -3,5 +3,5 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY *.js ./
-USER node
+USER 61372:61372
 CMD ["node","server.js"]

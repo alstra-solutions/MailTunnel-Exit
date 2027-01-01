@@ -1,0 +1,17 @@
+[Unit]
+Description=Update the dedicated MailTunnel exit checkout
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+WorkingDirectory=/opt/mailtunnel-exit
+ExecStart=/bin/bash /usr/local/libexec/mailtunnel-update
+Environment=GIT_TERMINAL_PROMPT=0
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

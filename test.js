@@ -1,3 +1,4 @@
+import {existsSync} from "node:fs"
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
@@ -176,5 +177,76 @@ test("signed pairing probe cannot dispatch email", async () => {
     assert.equal(calls, 0);
   } finally {
     server.close();
+  }
+});
+import { requestUpdate } from "./updates.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+test("update socket accepts exactly the fixed operation and requires confirmation", async () => {
+  const dir = await mkdtemp(tmpdir() + "/mt-hook-"),
+    path = dir + "/request.sock";
+  let messages = [],
+    response = "accepted\n";
+  let srv = net.createServer((socket) =>
+    socket.once("data", (buf) => {
+      messages.push(buf.toString());
+      socket.end(response);
+    }),
+  );
+  await new Promise((r) => srv.listen(path, r));
+  try {
+    await requestUpdate("", path);
+    response = "denied\n";
+    await assert.rejects(requestUpdate("", path));
+    await assert.rejects(requestUpdate("http://example.org", path));
+    assert.deepEqual(messages, ["update-main\n", "update-main\n"]);
+  } finally {
+    await new Promise((r) => srv.close(r));
+    await rm(dir, { recursive: true });
+  }
+});
+import { spawnSync } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+test("host service rejects unknown operations, forks, dirty checkouts and non-fast-forwards", async () => {
+  {skip:!existsSync("/bin/bash")||!existsSync("deploy/update.sh")},
+  const dir = await mkdtemp(tmpdir() + "/mt-repo-");
+  try {
+    await writeFile(
+      dir + "/git",
+      `#!/bin/sh
+case "$1" in
+remote) echo "\${REMOTE:-https://github.com/alstra-solutions/MailTunnel-Exit.git}";;
+branch) echo main;;
+status) echo "$DIRTY";;
+merge-base) exit "\${DIVERGED:-0}";;
+merge|-c) exit 0;;
+*) exit 1;;
+esac
+`,
+      { mode: 0o700 },
+    );
+    await writeFile(dir + "/docker", "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    function run(input, extra = {}) {
+      return spawnSync("/bin/bash", ["deploy/update.sh"], {
+        encoding: "utf8",
+        input: input + "\n",
+        env: { PATH: dir + ":/usr/bin:/bin", ...extra },
+      });
+    }
+    for (let config of [
+      { REMOTE: "https://example.org/other.git" },
+      { DIRTY: "M file" },
+      { DIVERGED: "1" },
+    ]) {
+      let result = run("update-main", config);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, "");
+    }
+    assert.notEqual(run("other").status, 0);
+    let accepted = run("update-main");
+    assert.equal(accepted.status, 0);
+    assert.equal(accepted.stdout, "accepted\n");
+  } finally {
+    await rm(dir, { recursive: true });
   }
 });
