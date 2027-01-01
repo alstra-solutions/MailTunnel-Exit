@@ -1,4 +1,4 @@
-import {existsSync} from "node:fs"
+import { existsSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
@@ -207,13 +207,15 @@ test("update socket accepts exactly the fixed operation and requires confirmatio
 });
 import { spawnSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
-test("host service rejects unknown operations, forks, dirty checkouts and non-fast-forwards", async () => {
-  {skip:!existsSync("/bin/bash")||!existsSync("deploy/update.sh")},
-  const dir = await mkdtemp(tmpdir() + "/mt-repo-");
-  try {
-    await writeFile(
-      dir + "/git",
-      `#!/bin/sh
+test(
+  "host service rejects unknown operations, forks, dirty checkouts and non-fast-forwards",
+  { skip: !existsSync("/bin/bash") || !existsSync("deploy/update.sh") },
+  async () => {
+    const dir = await mkdtemp(tmpdir() + "/mt-repo-");
+    try {
+      await writeFile(
+        dir + "/git",
+        `#!/bin/sh
 case "$1" in
 remote) echo "\${REMOTE:-https://github.com/alstra-solutions/MailTunnel-Exit.git}";;
 branch) echo main;;
@@ -223,30 +225,31 @@ merge|-c) exit 0;;
 *) exit 1;;
 esac
 `,
-      { mode: 0o700 },
-    );
-    await writeFile(dir + "/docker", "#!/bin/sh\nexit 0\n", { mode: 0o700 });
-    function run(input, extra = {}) {
-      return spawnSync("/bin/bash", ["deploy/update.sh"], {
-        encoding: "utf8",
-        input: input + "\n",
-        env: { PATH: dir + ":/usr/bin:/bin", ...extra },
-      });
+        { mode: 0o700 },
+      );
+      await writeFile(dir + "/docker", "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+      function run(input, extra = {}) {
+        return spawnSync("/bin/bash", ["deploy/update.sh"], {
+          encoding: "utf8",
+          input: input + "\n",
+          env: { PATH: dir + ":/usr/bin:/bin", ...extra },
+        });
+      }
+      for (let config of [
+        { REMOTE: "https://example.org/other.git" },
+        { DIRTY: "M file" },
+        { DIVERGED: "1" },
+      ]) {
+        let result = run("update-main", config);
+        assert.notEqual(result.status, 0);
+        assert.equal(result.stdout, "");
+      }
+      assert.notEqual(run("other").status, 0);
+      let accepted = run("update-main");
+      assert.equal(accepted.status, 0);
+      assert.equal(accepted.stdout, "accepted\n");
+    } finally {
+      await rm(dir, { recursive: true });
     }
-    for (let config of [
-      { REMOTE: "https://example.org/other.git" },
-      { DIRTY: "M file" },
-      { DIVERGED: "1" },
-    ]) {
-      let result = run("update-main", config);
-      assert.notEqual(result.status, 0);
-      assert.equal(result.stdout, "");
-    }
-    assert.notEqual(run("other").status, 0);
-    let accepted = run("update-main");
-    assert.equal(accepted.status, 0);
-    assert.equal(accepted.stdout, "accepted\n");
-  } finally {
-    await rm(dir, { recursive: true });
-  }
-});
+  },
+);
