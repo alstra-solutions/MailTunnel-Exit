@@ -77,3 +77,7 @@ log messages, or retain SMTP passwords between requests. Keep the stock
 read-only container, zero container swap and disabled core dumps. The
 controller handles authentication, lockouts, rate limits and delivery routing.
 If forwarding fails, the client receives a temporary SMTP error and can retry.
+
+The exit takes 64 submission connections, 32 from one address. Messages up to
+256 KiB are forwarded on every connection. Up to three larger messages are held
+at once and other senders wait without an error, which keeps memory bounded.

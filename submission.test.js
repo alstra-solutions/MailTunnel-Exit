@@ -129,3 +129,69 @@ test("controller outage maps to 451 and DATA acknowledgement requires the contro
   ]);
   assert.equal(budget.data, 0);
 });
+
+test("a bulk sender's connections wait for their turn instead of being refused", async (t) => {
+  const budget = { clients: 0, data: 0, peers: new Map() };
+  const pem = fixture(t);
+  let current = 0;
+  let peak = 0;
+  const received = [];
+  const smtp = submissionListener(
+    "smtp.example.net",
+    pem,
+    true,
+    async ({ command, source }) => {
+      if (command === "data") {
+        const size = source.length;
+        if (size > 1e6) peak = Math.max(peak, ++current);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (size > 1e6) current--;
+        received.push(
+          Buffer.from(source, "base64").toString().match(/^Subject: (.+)$/m)[1].trim(),
+        );
+      }
+      return { code: 250, message: "Accepted", token: "a".repeat(64) };
+    },
+    budget,
+  );
+  smtp.listen(0, "127.0.0.1");
+  await once(smtp.server, "listening");
+  t.after(() => smtp.close());
+  const clients = nodemailer.createTransport({
+    pool: true,
+    maxConnections: 20,
+    host: "127.0.0.1",
+    port: smtp.server.address().port,
+    secure: true,
+    auth: { user: "demo", pass: "fixture" },
+    tls: { servername: "smtp.example.net", ca: pem },
+  });
+  t.after(() => clients.close());
+  const expected = Array.from({ length: 60 }, (_, i) => "m" + i);
+  await Promise.all(
+    expected.map((subject, i) =>
+      clients.sendMail({
+        from: "a@example.net",
+        to: "b@example.net",
+        subject,
+        text: i % 4 ? "small" : "large ".repeat(250000),
+      }),
+    ),
+  );
+  assert.deepEqual(received.sort(), expected.sort());
+  assert.ok(peak > 1 && peak <= 3);
+  assert.equal(budget.data, 0);
+});
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "exit-bulk-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const args =
+    "req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=smtp.example.net -addext subjectAltName=DNS:smtp.example.net";
+  execFileSync(
+    "openssl",
+    [...args.split(" "), "-keyout", join(dir, "k"), "-out", join(dir, "c")],
+    { stdio: "ignore" },
+  );
+  return Buffer.concat([readFileSync(join(dir, "k")), readFileSync(join(dir, "c"))]);
+}

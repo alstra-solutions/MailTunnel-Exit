@@ -2,10 +2,18 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import https from "node:https";
 import { SMTPServer } from "smtp-server";
+import { gate } from "./gate.js";
 import { domain, lookup, safe } from "./dns.js";
 
 const pending = new Set();
 const limit = 24e6;
+// Listmonk opens ten connections by default and drops a recipient on any
+// refusal. Small messages proceed on every connection. Larger ones take turns,
+// and waiting senders are paused by TCP, so memory use stays bounded.
+const maxClients = 64;
+const maxPeer = 32;
+const small = 256 * 1024;
+const large = gate(3);
 const unavailable = () => failure(451, "4.3.0 Controller unavailable");
 const failure = (responseCode, message) =>
   Object.assign(Error(message), { responseCode });
@@ -17,7 +25,7 @@ export function confirmSubmission(digest) {
 export function submissionBridge(host, controller, request = https.request) {
   controller = domain(controller);
   return async (command) => {
-    if (pending.size >= 20) throw unavailable();
+    if (pending.size >= maxClients * 2) throw unavailable();
     const body = JSON.stringify({
       exit: host,
       nonce: randomBytes(32).toString("hex"),
@@ -117,12 +125,12 @@ export function submissionListener(host, pem, secure, send, budget) {
     allowInsecureAuth: false,
     disabledCommands: secure ? ["STARTTLS"] : [],
     authMethods: ["PLAIN", "LOGIN"],
-    socketTimeout: 120000,
+    socketTimeout: 300000,
     onConnect(session, cb) {
       if (!session.secure) session.disabledCommands = limits;
-      if (budget.clients >= 16) return cb(failure(421, "4.3.2 Busy"));
+      if (budget.clients >= maxClients) return cb(failure(421, "4.3.2 Busy"));
       const clients = budget.peers.get(session.remoteAddress) || 0;
-      if (clients >= 6) return cb(failure(421, "4.7.0 Too many connections"));
+      if (clients >= maxPeer) return cb(failure(421, "4.7.0 Too many connections"));
       budget.peers.set(session.remoteAddress, clients + 1);
       budget.clients++;
       session.counted = true;
@@ -161,26 +169,25 @@ export function submissionListener(host, pem, secure, send, budget) {
       forward("rcpt", session, { address }).then(() => cb(), cb);
     },
     onData(stream, session, cb) {
-      if (budget.data >= 3) {
-        return cb(failure(452, "4.3.1 Busy"));
-      }
       budget.data++;
       receiveData(stream, session, forward)
         .then(({ message }) => cb(null, message), cb)
         .finally(() => budget.data--);
     },
   });
-  smtp.server.maxConnections = 16;
+  smtp.server.maxConnections = maxClients;
   smtp.on("error", () => {});
   return smtp;
 }
 
 async function receiveData(stream, session, forward) {
+  let leave;
   try {
     const chunks = [];
     let size = 0;
     for await (const chunk of stream) {
       size += chunk.length;
+      if (size > small && !leave) leave = await large();
       if (size <= limit) chunks.push(chunk);
     }
     if (stream.sizeExceeded || size > limit)
@@ -190,6 +197,8 @@ async function receiveData(stream, session, forward) {
     });
   } catch (error) {
     throw error.responseCode ? error : unavailable();
+  } finally {
+    leave?.();
   }
 }
 

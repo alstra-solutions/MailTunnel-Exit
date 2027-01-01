@@ -17,7 +17,10 @@ export function gateway(host, publicKey, send = deliver) {
     type: "spki",
     format: "der",
   };
-  let active = 0;
+  // Signed control requests are small and frequent during submissions. They must
+  // not compete with messages, which use far more memory.
+  const active = { control: 0, message: 0 };
+  const allowed = { control: 128, message: 3 };
   let pending = new Map();
   let cleanup = setInterval(() => {
     for (let [id, t] of pending) if (t < Date.now()) pending.delete(id);
@@ -38,8 +41,10 @@ export function gateway(host, publicKey, send = deliver) {
       )
         throw Error();
       pending.delete(nonce);
-      if (active >= 3) return res.writeHead(503).end();
-      active++;
+      const size = Number(req.headers["content-length"]);
+      const lane = size >= 0 && size <= 4096 ? "control" : "message";
+      if (active[lane] >= allowed[lane]) return res.writeHead(503).end();
+      active[lane]++;
       try {
         let chunks = [],
           n = 0;
@@ -90,7 +95,7 @@ export function gateway(host, publicKey, send = deliver) {
         }
         res.end(JSON.stringify(await send(job, name)));
       } finally {
-        active--;
+        active[lane]--;
       }
     } catch {
       res.writeHead(400).end();
@@ -98,7 +103,7 @@ export function gateway(host, publicKey, send = deliver) {
   });
   server.requestTimeout = 60000;
   server.headersTimeout = 10000;
-  server.maxConnections = 32;
+  server.maxConnections = 256;
   server.on("close", () => clearInterval(cleanup));
   return server;
 }
@@ -133,7 +138,7 @@ if (import.meta.main) {
     );
     server.requestTimeout = 60000;
     server.headersTimeout = 10000;
-    server.maxConnections = 32;
+    server.maxConnections = 256;
     server.listen(8443, "0.0.0.0");
     setInterval(() => {
       try {
